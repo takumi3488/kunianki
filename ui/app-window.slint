@@ -688,7 +688,7 @@ export component AppWindow inherits Window {
                 }
 
                 // Shrinks the hero first so the actions and footer stay on short screens.
-            Rectangle {
+            home-hero := Rectangle {
                     min-height: 0px;
                     preferred-height: home-hero-content.preferred-height;
                     max-height: home-hero-content.preferred-height;
@@ -717,7 +717,7 @@ export component AppWindow inherits Window {
                                 background: transparent;
                             }
 
-                            Rectangle {
+                            home-card := Rectangle {
                                 min-height: home-card-content.min-height;
                                 preferred-height: 254px;
                                 border-radius: 25px;
@@ -823,7 +823,7 @@ export component AppWindow inherits Window {
 
             home-actions := VerticalLayout {
                 x: parent.second-column-x;
-                y: parent.two-columns ? home-top.y : home-top.y + home-top.height + 22px;
+                y: parent.two-columns ? home-top.y + home-hero.y + home-card.y : home-top.y + home-top.height + 22px;
                 width: parent.column-width;
                 height: self.preferred-height;
                 spacing: 0px;
