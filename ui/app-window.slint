@@ -1174,8 +1174,9 @@ export component AppWindow inherits Window {
             }
         }
 
-        if root.screen == "quiz": VerticalLayout {
-            padding: root.kind == "map" ? 12px : 20px;
+        if root.screen == "quiz": quiz-layout := VerticalLayout {
+            property <bool> compact: root.compact-height && root.kind != "map";
+            padding: root.kind == "map" || self.compact ? 12px : 20px;
             spacing: 0px;
 
             HorizontalLayout {
@@ -1236,7 +1237,7 @@ export component AppWindow inherits Window {
             }
 
             Rectangle {
-                height: root.kind == "map" ? 4px : 8px;
+                height: root.kind == "map" || quiz-layout.compact ? 4px : 8px;
                 background: transparent;
             }
 
@@ -1256,7 +1257,7 @@ export component AppWindow inherits Window {
             }
 
             Rectangle {
-                height: root.kind == "map" ? 8px : 20px;
+                height: root.kind == "map" || quiz-layout.compact ? 8px : 20px;
                 background: transparent;
             }
 
@@ -1268,12 +1269,13 @@ export component AppWindow inherits Window {
             }
 
             Rectangle {
-                height: root.kind == "map" ? 8px : 12px;
+                height: root.kind == "map" || quiz-layout.compact ? 8px : 12px;
                 background: transparent;
             }
 
             if root.kind == "trivia": ScrollView {
-                min-height: root.hints.length > 2 ? 178px : (root.hints.length == 2 ? 114px : 54px);
+                min-height: quiz-layout.compact ? 54px
+                    : root.hints.length > 2 ? 178px : (root.hints.length == 2 ? 114px : 54px);
                 vertical-stretch: 1;
                 vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
                 mouse-drag-pan-enabled: true;
@@ -1321,8 +1323,11 @@ export component AppWindow inherits Window {
                 }
             }
 
-            if root.kind == "flag": Rectangle {
-                height: 178px;
+            if root.kind == "flag": flag-question := Rectangle {
+                min-height: quiz-layout.compact ? 0px : 178px;
+                preferred-height: 178px;
+                max-height: 178px;
+                vertical-stretch: quiz-layout.compact ? 1 : 0;
                 border-radius: 20px;
                 background: AtlasColors.paper;
                 if root.question-image.width == 0: Text {
@@ -1356,7 +1361,7 @@ export component AppWindow inherits Window {
             }
 
             if root.kind != "map": Rectangle {
-                height: 14px;
+                height: quiz-layout.compact ? 8px : 14px;
                 background: transparent;
             }
             if root.kind == "trivia" && !root.answered: ActionButton {
@@ -1368,7 +1373,7 @@ export component AppWindow inherits Window {
             }
 
             if root.kind == "trivia" && !root.answered: Rectangle {
-                height: 12px;
+                height: quiz-layout.compact ? 8px : 12px;
                 background: transparent;
             }
 
@@ -1378,6 +1383,7 @@ export component AppWindow inherits Window {
                 correct-index: root.correct-index;
                 answered: root.answered;
                 enabled: !root.quit-confirmation-open;
+                tile-height: quiz-layout.compact ? 48px : 52px;
                 answer(index) => { root.answer(index); }
             }
 
@@ -1387,8 +1393,14 @@ export component AppWindow inherits Window {
                 background: transparent;
             }
 
+            // Keep the flag and choices in place when the Next button appears.
+            if quiz-layout.compact && root.kind == "flag" && !root.answered: Rectangle {
+                height: 48px;
+            }
+
             if root.kind != "map" && root.answered: ActionButton {
                 label: "次の問題へ";
+                height: quiz-layout.compact ? 48px : 58px;
                 enabled: !root.quit-confirmation-open;
                 tapped => { root.next-question(); }
             }

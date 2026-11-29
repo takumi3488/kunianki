@@ -1106,6 +1106,69 @@ fn map_answer_and_next_are_touchable_on_phone_widths() -> Result<(), Box<dyn Err
     Ok(())
 }
 
+#[test]
+fn quiz_choices_and_next_fit_short_and_tall_screens() -> Result<(), Box<dyn Error>> {
+    i_slint_backend_testing::init_no_event_loop();
+    // Include smaller usable heights after the iOS safe-area insets.
+    for (width, height) in [(320, 569), (667, 541), (320, 540), (667, 510), (390, 844)] {
+        let (window_width, window_height) = (f32::from(width), f32::from(height));
+        for mode in ["国旗", "地図", "3ヒント"] {
+            let progress = TestProgress::new()?;
+            let app = test_app(&progress)?;
+            app.window().set_size(slint::PhysicalSize::new(
+                u32::from(width),
+                u32::from(height),
+            ));
+            settle();
+            start_round(&app, mode, "全地域")?;
+            for selected in 0..4 {
+                settle();
+                if mode == "国旗" {
+                    let flag = element_by_id(&app, "AppWindow::flag-question")?;
+                    assert_inside_window(&flag, window_width, window_height);
+                    assert!(
+                        flag.size().height >= 96.0,
+                        "flag is too short at {width}x{height}"
+                    );
+                }
+                if mode == "3ヒント" && selected == 3 {
+                    for _ in 0..2 {
+                        let hint = accessible_button(&app, "次のヒントを見る")?;
+                        assert_inside_window(&hint, window_width, window_height);
+                        hint.mock_single_click(PointerEventButton::Left);
+                        settle();
+                    }
+                }
+                let choices = app.get_choices();
+                assert_eq!(choices.row_count(), 4);
+                let mut answer = None;
+                for index in 0..4 {
+                    let choice = choices
+                        .row_data(index)
+                        .ok_or_else(|| io::Error::other("missing quiz choice"))?;
+                    let button = accessible_button(&app, &format!("選択肢 {}: {choice}", index + 1))?;
+                    assert_inside_window(&button, window_width, window_height);
+                    assert!(button.size().height >= 48.0, "{mode}: choice {index} is too short");
+                    if index == selected {
+                        answer = Some(button);
+                    }
+                }
+                answer
+                    .ok_or_else(|| io::Error::other("missing selected button"))?
+                    .mock_single_click(PointerEventButton::Left);
+                assert!(app.get_answered(), "{mode}: choice {selected} did not answer");
+                assert_eq!(app.get_selected_index(), i32::try_from(selected)?);
+                settle();
+                let next = accessible_button(&app, "次の問題へ")?;
+                assert_inside_window(&next, window_width, window_height);
+                next.mock_single_click(PointerEventButton::Left);
+                assert_eq!(app.get_question_number(), i32::try_from(selected)? + 2);
+            }
+        }
+    }
+    Ok(())
+}
+
 // Surface Duo single screen (portrait, portrait minus system bars, landscape),
 // Duo spanned across both screens, a small phone, a phone, a tablet, and a desktop.
 const SCREEN_SIZES: [(u16, u16); 9] = [
