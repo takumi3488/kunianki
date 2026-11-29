@@ -1106,6 +1106,110 @@ fn map_answer_and_next_are_touchable_on_phone_widths() -> Result<(), Box<dyn Err
     Ok(())
 }
 
+fn assert_clear_of_duo_seam(element: &ElementHandle, width: f32) {
+    let x = element.absolute_position().x;
+    let half = width / 2.0;
+    assert!(
+        x + element.size().width <= half - 17.0 || x >= half + 17.0,
+        "{:?} overlaps the 34px center seam",
+        element.accessible_label()
+    );
+}
+
+#[test]
+fn quiz_choices_and_next_fit_short_and_tall_screens() -> Result<(), Box<dyn Error>> {
+    i_slint_backend_testing::init_no_event_loop();
+    // Include iOS safe-area reductions and both Duo landscape widths.
+    for (width, height) in [
+        (320_u16, 569_u16),
+        (667, 541),
+        (320, 540),
+        (667, 510),
+        (720, 540),
+        (1114, 720),
+        (1114, 648),
+        (390, 844),
+    ] {
+        let (window_width, window_height) = (f32::from(width), f32::from(height));
+        let duo_spanned = width == 1114;
+        for mode in ["国旗", "地図", "3ヒント"] {
+            let progress = TestProgress::new()?;
+            let app = test_app(&progress)?;
+            app.window().set_size(slint::PhysicalSize::new(
+                u32::from(width),
+                u32::from(height),
+            ));
+            settle();
+            start_round(&app, mode, "全地域")?;
+            for selected in 0..4 {
+                settle();
+                if mode == "国旗" {
+                    let flag = element_by_id(&app, "AppWindow::flag-image")?;
+                    assert_inside_window(&flag, window_width, window_height);
+                    assert!(
+                        flag.size().height >= 96.0,
+                        "flag is too short at {width}x{height}"
+                    );
+                    if duo_spanned {
+                        assert_clear_of_duo_seam(&flag, window_width);
+                    }
+                } else if mode == "地図" && duo_spanned {
+                    assert_clear_of_duo_seam(&map_display(&app)?, window_width);
+                }
+                if mode == "3ヒント" && selected == 3 {
+                    for _ in 0..2 {
+                        let hint = accessible_button(&app, "次のヒントを見る")?;
+                        assert_inside_window(&hint, window_width, window_height);
+                        if duo_spanned {
+                            assert_clear_of_duo_seam(&hint, window_width);
+                        }
+                        hint.mock_single_click(PointerEventButton::Left);
+                        settle();
+                    }
+                }
+                let choices = app.get_choices();
+                assert_eq!(choices.row_count(), 4);
+                let mut answer = None;
+                for index in 0..4 {
+                    let choice = choices
+                        .row_data(index)
+                        .ok_or_else(|| io::Error::other("missing quiz choice"))?;
+                    let button =
+                        accessible_button(&app, &format!("選択肢 {}: {choice}", index + 1))?;
+                    assert_inside_window(&button, window_width, window_height);
+                    assert!(
+                        button.size().height >= 48.0,
+                        "{mode}: choice {index} is too short"
+                    );
+                    if duo_spanned {
+                        assert_clear_of_duo_seam(&button, window_width);
+                    }
+                    if index == selected {
+                        answer = Some(button);
+                    }
+                }
+                answer
+                    .ok_or_else(|| io::Error::other("missing selected button"))?
+                    .mock_single_click(PointerEventButton::Left);
+                assert!(
+                    app.get_answered(),
+                    "{mode}: choice {selected} did not answer"
+                );
+                assert_eq!(app.get_selected_index(), i32::try_from(selected)?);
+                settle();
+                let next = accessible_button(&app, "次の問題へ")?;
+                assert_inside_window(&next, window_width, window_height);
+                if duo_spanned {
+                    assert_clear_of_duo_seam(&next, window_width);
+                }
+                next.mock_single_click(PointerEventButton::Left);
+                assert_eq!(app.get_question_number(), i32::try_from(selected)? + 2);
+            }
+        }
+    }
+    Ok(())
+}
+
 // Surface Duo single screen (portrait, portrait minus system bars, landscape),
 // Duo spanned across both screens, a small phone, a phone, a tablet, and a desktop.
 const SCREEN_SIZES: [(u16, u16); 9] = [
@@ -1174,6 +1278,18 @@ fn home_actions_are_touchable_on_duo_and_other_screens() -> Result<(), Box<dyn E
             settle();
             let button = accessible_button(&app, label)?;
             assert_inside_window(&button, f32::from(width), f32::from(height));
+            if matches!((width, height), (720, 540) | (1114, 720)) {
+                if screen == "select" {
+                    let card = element_by_id(&app, "AppWindow::home-card")?;
+                    assert!(
+                        (button.absolute_position().y - card.absolute_position().y).abs() < 0.5,
+                        "start action should share the hero card's top edge"
+                    );
+                }
+                if width == 1114 {
+                    assert_clear_of_duo_seam(&button, f32::from(width));
+                }
+            }
             button.mock_single_click(PointerEventButton::Left);
             assert_eq!(
                 app.get_screen().as_str(),
