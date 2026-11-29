@@ -1280,9 +1280,10 @@ fn home_actions_are_touchable_on_duo_and_other_screens() -> Result<(), Box<dyn E
             assert_inside_window(&button, f32::from(width), f32::from(height));
             if matches!((width, height), (720, 540) | (1114, 720)) {
                 if screen == "select" {
+                    let top = element_by_id(&app, "AppWindow::home-top")?;
                     assert!(
-                        button.absolute_position().y < f32::from(height) / 2.0,
-                        "start action should not sit below an empty upper half"
+                        (button.absolute_position().y - top.absolute_position().y).abs() < 0.5,
+                        "start action should share the logo column's top edge"
                     );
                 }
                 if width == 1114 {

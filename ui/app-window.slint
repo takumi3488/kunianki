@@ -823,9 +823,7 @@ export component AppWindow inherits Window {
 
             home-actions := VerticalLayout {
                 x: parent.second-column-x;
-                y: parent.two-columns
-                    ? max(22px, home-top.y + (home-top.height - self.preferred-height - 52px) / 2)
-                    : home-top.y + home-top.height + 22px;
+                y: parent.two-columns ? home-top.y : home-top.y + home-top.height + 22px;
                 width: parent.column-width;
                 height: self.preferred-height;
                 spacing: 0px;
