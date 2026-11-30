@@ -1,0 +1,5 @@
+# Vendored Foundation patch
+
+`objc2-foundation-0.2.2/` comes from the [published crate](https://static.crates.io/crates/objc2-foundation/objc2-foundation-0.2.2.crate), SHA-256 `0ee638a5da3799329310ad4cfa62fbf045d5f56e3ef5ba4149e7452dcf89d5a8`. Its recorded [source commit](https://github.com/madsmtm/objc2/tree/e282618be4c3a3b9542957e0c8540e9588472ce8) supplies the [original MIT notice](objc2-foundation-0.2.2/LICENSE.txt). Only `Cargo.toml` and `src/thread.rs::run_on_main` differ from the crate. The patch excludes Mac Catalyst and leaves the legacy path on non-iOS targets.
+
+The iOS replacement uses `dispatch2 0.3.1` under Apache-2.0: [upstream licensing notice](dispatch2-0.3.1-LICENSE.md) from [the published crate's recorded commit](https://github.com/madsmtm/objc2/tree/8852b424193ca41602281b3d7540d7c8ed51e49a), and the [Apache license text](dispatch2-0.3.1-APACHE-2.0.txt). The unmodified upstream notice retains its Apple SDK caveat. These files apply to `dispatch2`, not to the old `dispatch` crate. Reconcile the iOS distribution notices in #34 separately.
