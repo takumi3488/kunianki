@@ -147,12 +147,8 @@ mod tests {
             *region_counts.entry(country.region).or_insert(0) += 1;
 
             let iso2_lower = country.iso2.to_ascii_lowercase();
-            let flag = flag_svg(&iso2_lower)
-                .ok_or_else(|| io::Error::other(format!("missing flag SVG: {}", country.iso2)))?;
-            let _flag_image = slint::Image::load_from_svg_data(flag).map_err(|error| {
-                io::Error::other(format!("invalid flag SVG for {}: {error}", country.iso2))
-            })?;
             for (name, svg) in [
+                ("flag", flag_svg(&iso2_lower)),
                 ("map", map_svg(&iso2_lower)),
                 ("map overview", map_overview_svg(&iso2_lower)),
             ] {
