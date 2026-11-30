@@ -99,6 +99,7 @@ Google PlayとApp Storeの掲載画像、現行版の実画面スクリーンシ
 - 国旗SVGのライセンスは `assets/flags/LICENSE` のMIT Licenseです。
 - 地図SVGはNatural Earthの地理データから作成され、同データは [Natural Earth Terms of Use](https://www.naturalearthdata.com/about/terms-of-use/) によりPublic Domainです。
 - アプリ本体のライセンスはリポジトリの `LICENSE`（Apache License 2.0）です。
+- iOS版は [`ios/ThirdPartyNotices/`](../ios/ThirdPartyNotices/) を同梱し、利用者は [README の iOS 案内](../README.md) から通知と MPL-2.0 対象のソースコードを開けます。`Cargo.lock` または Rust ツールチェーンが変わった場合は、iOS 配布前に通知との対応を確認します。
 
 ## 公式要件
 

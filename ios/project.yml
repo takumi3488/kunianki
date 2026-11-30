@@ -45,6 +45,9 @@ targets:
         buildPhase: resources
       - path: PrivacyInfo.xcprivacy
         buildPhase: resources
+      - path: ThirdPartyNotices
+        type: folder
+        buildPhase: resources
     postCompileScripts:
       - name: Build Slint app with Cargo
         script: |
