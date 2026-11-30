@@ -2,6 +2,8 @@
 
 A Japanese country quiz built with Rust and Slint.
 
+iOS: [第三者ライセンス](ios/ThirdPartyNotices/THIRD_PARTY_NOTICES.txt) · [Rust 標準ライブラリの著作権表示](ios/ThirdPartyNotices/rust-std-COPYRIGHT-library.html) · [option-ext 0.2.0 のソースコード (MPL-2.0)](https://docs.rs/crate/option-ext/0.2.0/source/)
+
 During a quiz, **中断** asks for confirmation. Answered progress is kept; an unfinished question is discarded.
 
 | Home (iOS) | Mode select (Android) | Flag quiz (Android) |
