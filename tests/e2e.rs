@@ -806,13 +806,51 @@ fn map_zoom_pan_and_reset_clamp_to_map_bounds() -> Result<(), Box<dyn Error>> {
     assert!((reset_position.y - viewport_position.y).abs() < 1.0);
     assert!((image.size().width - viewport_size.width).abs() < 1.0);
     assert!((image.size().height - viewport_size.height).abs() < 1.0);
-    tap(&app, "地図を縮小")?;
+    Ok(())
+}
+
+#[test]
+fn map_overview_fills_phone_viewport_and_zooms_back_in() -> Result<(), Box<dyn Error>> {
+    i_slint_backend_testing::init_no_event_loop();
+    let progress = TestProgress::new()?;
+    let app = test_app(&progress)?;
+    app.window().set_size(slint::PhysicalSize::new(320, 700));
+    start_round(&app, "地図", "全地域")?;
+
+    let display = map_display(&app)?;
+    let image = element_by_id(&app, "MapViewer::map-image-element")?;
+    for _ in 0..2 {
+        tap(&app, "地図を縮小")?;
+    }
     assert!(
         display
             .accessible_description()
-            .is_some_and(|description| description.contains("倍率 100％")),
-        "zoom-out should be disabled at the minimum scale"
+            .is_some_and(|description| description.contains("倍率 75％")),
+        "zoom-out should stop at the overview"
     );
+    let position = display.absolute_position();
+    let size = display.size();
+    display.mock_drag(
+        LogicalPosition::new(position.x, position.y),
+        PointerEventButton::Left,
+    );
+    assert_eq!(image.absolute_position(), position);
+    assert_eq!(
+        image.size(),
+        size,
+        "the overview should fill the map viewport"
+    );
+
+    for scale in [100, 150] {
+        tap(&app, "地図を拡大")?;
+        assert!(
+            display
+                .accessible_description()
+                .is_some_and(|description| description.contains(&format!("倍率 {scale}％"))),
+            "zoom-in should return to the existing scale stops"
+        );
+    }
+    assert_image_centered_in_viewport(&display, &image);
     Ok(())
 }
 
