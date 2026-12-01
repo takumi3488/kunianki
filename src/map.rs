@@ -189,7 +189,7 @@ fn render(projection: &Projection, sx: f32, window: Rect) -> String {
     let mut svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0} {y0} {width} {height}"><rect x="{x0}" y="{y0}" width="{width}" height="{height}" fill="#e3f2fd"/>"##
     );
-    // Adjacent longitude intervals only contribute their intersection with this at-most-360° window.
+    // Adjacent longitude intervals only contribute their intersection with this one-world window.
     for shift in [-360.0, 0.0, 360.0] {
         let offset = projection.lon - shift;
         let raw = Rect {
