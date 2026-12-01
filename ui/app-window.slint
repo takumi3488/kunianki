@@ -18,8 +18,21 @@ export global SoundEvents {
     callback tap();
 }
 
+export struct MapFrame {
+    picture: image,
+    origin-x: float,
+    origin-y: float,
+    scale: float,
+    view-width: float,
+    view-height: float,
+    content-width: float,
+    content-height: float,
+    start-x: float,
+    start-y: float,
+}
+
 export global MapAssets {
-    pure callback load(string, int) -> image;
+    pure callback load(string, int, float, float) -> MapFrame;
 }
 
 export global AtlasColors {
@@ -221,8 +234,23 @@ component AnswerTile inherits Rectangle {
     }
 
     TouchArea {
+        private property <length> start-x;
+        private property <length> start-y;
+        private property <bool> moved-too-far;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                self.start-x = self.mouse-x;
+                self.start-y = self.mouse-y;
+                self.moved-too-far = false;
+            }
+        }
+        moved => {
+            if (abs(self.mouse-x - self.start-x) > 10px || abs(self.mouse-y - self.start-y) > 10px) {
+                self.moved-too-far = true;
+            }
+        }
         clicked => {
-            if (root.enabled && !root.answered) {
+            if (root.enabled && !root.answered && !self.moved-too-far) {
                 root.tapped(root.choice-index);
             }
         }
@@ -309,10 +337,22 @@ component MapViewer inherits Rectangle {
     in property <bool> enabled: true;
 
     private property <int> zoom-percent: 100;
-    private property <image> map-image: MapAssets.load(root.country, min(root.zoom-percent, 100));
-    private property <length> map-size:
-        min(root.width, max(root.height - 52px, 0px));
-    private property <length> previous-map-size;
+    private property <length> map-height: max(root.height - 52px, 0px);
+    private property <length> map-size: min(root.width, root.map-height);
+    private property <MapFrame> frame: MapAssets.load(root.country, root.zoom-percent, root.width / 1px, root.map-height / 1px);
+    private property <MapFrame> previous-frame;
+    private property <string> previous-country;
+    private property <length> min-x: min(0px, (root.frame.view-width - root.frame.content-width) * 1px);
+    private property <length> min-y: min(0px, (root.frame.view-height - root.frame.content-height) * 1px);
+    private property <length> start-offset-x: clamp(
+        (root.frame.view-width / 2 - (root.frame.start-x - root.frame.origin-x) * root.frame.scale) * 1px,
+        root.min-x, 0px);
+    private property <length> start-offset-y: clamp(
+        (root.frame.view-height / 2 - (root.frame.start-y - root.frame.origin-y) * root.frame.scale) * 1px,
+        root.min-y, 0px);
+    private property <length> offset-x: clamp(map-flickable.content-x, root.min-x, 0px);
+    private property <length> offset-y: clamp(map-flickable.content-y, root.min-y, 0px);
+    in property <bool> answered;
     private property <int> upper-zoom-step: 50;
     private property <int> max-zoom-percent:
         root.map-size * 300 / 100 <= 1600px ? 300
@@ -321,18 +361,45 @@ component MapViewer inherits Rectangle {
         : root.map-size * 150 / 100 <= 1600px ? 150
         : 100;
 
-    init => {
-        root.previous-map-size = root.map-size;
+    function place(x: length, y: length) {
+        map-flickable.content-x = clamp(x, root.min-x, 0px);
+        map-flickable.content-y = clamp(y, root.min-y, 0px);
+    }
+
+    function pan(dx: int, dy: int) {
+        root.place(root.offset-x - dx * map-flickable.width / 4,
+            root.offset-y - dy * map-flickable.height / 4);
+    }
+
+    pure function can-pan(dx: int, dy: int) -> bool {
+        return (dx < 0 && root.offset-x < -0.1px)
+            || (dx > 0 && root.offset-x > root.min-x + 0.1px)
+            || (dy < 0 && root.offset-y < -0.1px)
+            || (dy > 0 && root.offset-y > root.min-y + 0.1px);
+    }
+
+    function reframe(reset: bool) {
+        let old = root.previous-frame;
+        let next = root.frame;
+        let preserve = !reset && old.scale > 0 && root.previous-country == root.country;
+        let old-x = clamp(map-flickable.content-x / 1px, min(0, old.view-width - old.content-width), 0);
+        let old-y = clamp(map-flickable.content-y / 1px, min(0, old.view-height - old.content-height), 0);
+        let cx = preserve ? old.origin-x + (old.view-width / 2 - old-x) / old.scale : next.start-x;
+        let cy = preserve ? old.origin-y + (old.view-height / 2 - old-y) / old.scale : next.start-y;
+        root.place((next.view-width / 2 - (cx - next.origin-x) * next.scale) * 1px,
+            (next.view-height / 2 - (cy - next.origin-y) * next.scale) * 1px);
+        root.previous-frame = next;
+        root.previous-country = root.country;
     }
 
     function zoom-to(next: int) {
-        let target = min(max(next, root.min-zoom-percent), root.max-zoom-percent);
-        let scale = max(target, 100) / max(root.zoom-percent, 100);
-        map-flickable.content-x = (map-flickable.content-x - map-flickable.width / 2)
-            * scale + map-flickable.width / 2;
-        map-flickable.content-y = (map-flickable.content-y - map-flickable.height / 2)
-            * scale + map-flickable.height / 2;
-        root.zoom-percent = target;
+        root.zoom-percent = clamp(next, root.min-zoom-percent, root.max-zoom-percent);
+        root.reframe(false);
+    }
+
+    function reset-view() {
+        root.zoom-percent = 100;
+        root.reframe(true);
     }
 
     border-radius: 20px;
@@ -342,19 +409,21 @@ component MapViewer inherits Rectangle {
     clip: true;
 
     map-flickable := Flickable {
-        x: (root.width - root.map-size) / 2;
-        y: 52px + (root.height - 52px - root.map-size) / 2;
-        width: root.map-size;
-        height: root.map-size;
-        content-width: map-flickable.width * max(root.zoom-percent, 100) / 100;
-        content-height: map-flickable.height * max(root.zoom-percent, 100) / 100;
+        x: (root.width - self.width) / 2;
+        y: 52px + (root.map-height - self.height) / 2;
+        width: root.frame.view-width * 1px;
+        height: root.frame.view-height * 1px;
+        content-width: root.frame.content-width * 1px;
+        content-height: root.frame.content-height * 1px;
+        content-x: root.start-offset-x;
+        content-y: root.start-offset-y;
         interactive: root.enabled;
         mouse-drag-pan-enabled: root.enabled;
         accessible-role: image;
         accessible-label: "地図の表示領域";
         accessible-description: "倍率 \{root.zoom-percent}％。地図をドラッグして移動できます。";
 
-        if root.map-image.width == 0: map-loading := Text {
+        if root.frame.picture.width == 0: map-loading := Text {
             text: "地図を読み込みます";
             color: AtlasColors.muted;
             font-size: 13px;
@@ -365,23 +434,53 @@ component MapViewer inherits Rectangle {
         }
 
         map-image-element := Image {
-            x: 0px;
-            y: 0px;
-            source: root.map-image;
+            // Flickable can overshoot while decelerating; never paint outside the world.
+            x: root.offset-x - map-flickable.content-x;
+            y: root.offset-y - map-flickable.content-y;
+            source: root.frame.picture;
             width: map-flickable.content-width;
             height: map-flickable.content-height;
             image-fit: contain;
         }
+
+        FocusScope {
+            key-pressed(event) => {
+                if (!root.enabled) { return reject; }
+                if (event.text == Key.LeftArrow) { root.pan(-1, 0); return accept; }
+                if (event.text == Key.RightArrow) { root.pan(1, 0); return accept; }
+                if (event.text == Key.UpArrow) { root.pan(0, -1); return accept; }
+                if (event.text == Key.DownArrow) { root.pan(0, 1); return accept; }
+                reject
+            }
+        }
     }
 
     HorizontalLayout {
-        x: root.width - 160px;
+        x: 8px;
         y: 4px;
-        width: 152px;
+        width: root.width - 16px;
         height: 44px;
         spacing: 4px;
 
+        for direction in [
+            { glyph: "左", name: "地図を左へ移動", x: -1, y: 0 },
+            { glyph: "右", name: "地図を右へ移動", x: 1, y: 0 },
+            { glyph: "上", name: "地図を上へ移動", x: 0, y: -1 },
+            { glyph: "下", name: "地図を下へ移動", x: 0, y: 1 },
+        ]: MapControlButton {
+            width: 30px;
+            label: direction.name;
+            glyph: direction.glyph;
+            enabled: root.enabled && root.can-pan(direction.x, direction.y);
+            tapped => { root.pan(direction.x, direction.y); }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
         MapControlButton {
+            width: 44px;
             label: "地図を拡大";
             glyph: "＋";
             enabled: root.enabled && root.zoom-percent < root.max-zoom-percent;
@@ -394,6 +493,7 @@ component MapViewer inherits Rectangle {
         }
 
         MapControlButton {
+            width: 44px;
             label: "地図を縮小";
             glyph: "−";
             enabled: root.enabled && root.zoom-percent > root.min-zoom-percent;
@@ -406,41 +506,22 @@ component MapViewer inherits Rectangle {
         }
 
         MapControlButton {
+            width: 44px;
             label: "地図をリセット";
             glyph: "戻す";
             enabled: root.enabled && (root.zoom-percent != 100
-                || map-flickable.content-x != 0px
-                || map-flickable.content-y != 0px);
-            tapped => {
-                root.zoom-percent = 100;
-                map-flickable.content-x = 0px;
-                map-flickable.content-y = 0px;
-            }
+                || abs(root.offset-x - root.start-offset-x) > 0.1px
+                || abs(root.offset-y - root.start-offset-y) > 0.1px);
+            tapped => { root.reset-view(); }
         }
     }
 
-    changed map-size => {
-        let target = min(root.zoom-percent, root.max-zoom-percent);
-        if (root.previous-map-size > 0px) {
-            let scale = root.map-size / root.previous-map-size
-                * max(target, 100) / max(root.zoom-percent, 100);
-            map-flickable.content-x = (map-flickable.content-x - root.previous-map-size / 2)
-                * scale + root.map-size / 2;
-            map-flickable.content-y = (map-flickable.content-y - root.previous-map-size / 2)
-                * scale + root.map-size / 2;
-        } else {
-            map-flickable.content-x = 0px;
-            map-flickable.content-y = 0px;
-        }
-        root.zoom-percent = target;
-        root.previous-map-size = root.map-size;
+    changed frame => { root.reframe(false); }
+    changed max-zoom-percent => { root.zoom-to(root.zoom-percent); }
+    changed answered => {
+        if (root.answered) { root.place(root.offset-x, root.offset-y); }
     }
-
-    changed question-number => {
-        root.zoom-percent = 100;
-        map-flickable.content-x = 0px;
-        map-flickable.content-y = 0px;
-    }
+    changed question-number => { root.reset-view(); }
 }
 
 component MapQuizBody inherits Rectangle {
@@ -483,6 +564,7 @@ component MapQuizBody inherits Rectangle {
         country: root.country;
         min-zoom-percent: root.min-zoom-percent;
         question-number: root.question-number;
+        answered: root.answered;
         enabled: root.enabled;
     }
 
