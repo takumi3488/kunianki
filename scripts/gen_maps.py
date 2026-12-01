@@ -13,6 +13,8 @@ import statistics
 import urllib.request
 from pathlib import Path
 
+from shapely import union_all
+from shapely.affinity import translate
 from shapely.geometry import Point, box, shape
 from shapely.ops import transform
 
@@ -20,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson"
 CACHE = ROOT / "target" / "ne_50m_admin_0_countries.geojson"
 OUTPUT = ROOT / "assets" / "maps"
-OVERVIEW_SCALE = 0.75  # Match MapViewer's minimum zoom.
+OVERVIEW_SCALE = 0.75
 COUNTRIES = """
 AD AE AF AG AL AM AO AR AT AU AZ BA BB BD BE BF BG BH BI BJ BN BO BR BS BT BW BY BZ
 CA CD CF CG CH CI CL CM CN CO CR CU CV CY CZ DE DJ DK DM DO DZ EC EE EG ER ES ET FI
@@ -141,9 +143,9 @@ def polygon_paths(geometry):
             yield " ".join(pieces)
 
 
-def svg_for(code, features, countries, *, overview=False):
+def svg_for(code, features, countries, zoom):
     country = countries.get(code)
-    context_codes = None if overview else FOCUS_CONTEXT.get(code)
+    context_codes = FOCUS_CONTEXT.get(code) if zoom == 100 else None
     fallback = CENTROIDS.get(code)
     if country is None and fallback is None:
         raise RuntimeError(f"No Natural Earth polygon or known centroid for {code}")
@@ -170,48 +172,65 @@ def svg_for(code, features, countries, *, overview=False):
     else:
         cx = cy = 0.0
         side = 5.0
-    if overview:
-        # Do not expand beyond the poles unless the original crop already extends there.
+    tolerance = 0.15
+    if zoom == 75:
+        # Keep the original overview crop, even where it already reaches past a pole.
         south = min(-90 - center_lat, cy - side / 2)
         north = max(90 - center_lat, cy + side / 2)
         side /= OVERVIEW_SCALE
         cy = min(max(cy, south + side / 2), north - side / 2)
-    tolerance = 0.15 / OVERVIEW_SCALE if overview else 0.15
+        tolerance /= OVERVIEW_SCALE
+    world_width = 360 * scale_x
+    if zoom < 75:
+        world_side = min(world_width, 180)
+        if zoom == 33 and side * 2 >= world_side:
+            return None
+        base_side = side
+        side = min(side * 100 / zoom, world_side)
+        cx = min(max(cx, (side - world_width) / 2), (world_width - side) / 2)
+        cy = min(max(cy, side / 2 - 90 - center_lat), 90 - center_lat - side / 2)
+        tolerance *= side / base_side
     half = side / 2
     crop = box(cx - half, cy - half, cx + half, cy + half)
 
     projected = []
-    for feature in features:
-        props = feature["properties"]
-        feature_code = iso_code(props)
+    crop_left, crop_bottom, crop_right, crop_top = crop.bounds
+    for feature_code, geometry in features:
         if context_codes and feature_code != code and feature_code not in context_codes:
             continue
-        geometry = shape(feature["geometry"])
-        if not geometry.is_valid:
-            geometry = geometry.buffer(0)
-        _, min_lat, _, max_lat = geometry.bounds
-        if max_lat - center_lat < crop.bounds[1] or min_lat - center_lat > crop.bounds[3]:
+        min_lon, min_lat, max_lon, max_lat = geometry.bounds
+        if max_lat - center_lat < crop_bottom or min_lat - center_lat > crop_top:
             continue
-        min_lon, _, max_lon, _ = geometry.bounds
-        if max_lon - min_lon < 180:
+        if zoom >= 75 and max_lon - min_lon < 180:
             left = ((min_lon - center_lon + 180) % 360 - 180) * scale_x
             right = ((max_lon - center_lon + 180) % 360 - 180) * scale_x
-            if left <= right and (right < crop.bounds[0] or left > crop.bounds[2]):
+            if left <= right and (right < crop_left or left > crop_right):
                 continue
         projected_geometry = project_geometry(geometry, center_lon, center_lat, scale_x)
         if not projected_geometry.is_valid:
             projected_geometry = projected_geometry.buffer(0)
-        if not projected_geometry.intersects(crop):
-            continue
-        clipped = projected_geometry.intersection(crop).simplify(tolerance, preserve_topology=True)
+        if zoom < 75:
+            # Transfer seam-crossing pieces into one longitude interval; never repeat the map.
+            clipped = union_all([
+                piece.intersection(crop)
+                for shift in (0, -world_width, world_width)
+                if (piece := translate(projected_geometry, xoff=shift) if shift else projected_geometry).intersects(crop)
+            ])
+        else:
+            clipped = projected_geometry.intersection(crop)
         if not clipped.is_empty:
-            projected.append((feature_code, clipped))
+            projected.append((feature_code, clipped.simplify(tolerance, preserve_topology=True)))
 
     # SVG uses an inverted y axis so paths remain compact and naturally oriented.
     paths = []
     for feature_code, geometry in projected:
         fill = "#e53935" if feature_code == code else "#cfd8dc"
-        for d in polygon_paths(geometry):
+        country_paths = polygon_paths(geometry)
+        if zoom < 75:
+            # A compound path keeps world-scale SVGs within the byte budget.
+            combined = " ".join(country_paths)
+            country_paths = (combined,) if combined else ()
+        for d in country_paths:
             paths.append(f'<path d="{d}" fill="{fill}" stroke="#ffffff" stroke-width="0.12"/>')
     marker = ""
     if code in TINY:
@@ -229,30 +248,34 @@ def svg_for(code, features, countries, *, overview=False):
 
 
 def main():
-    features = download_source()
+    features = []
     countries = {}
-    for feature in features:
+    for feature in download_source():
         code = iso_code(feature["properties"])
+        geometry = shape(feature["geometry"])
+        if not geometry.is_valid:
+            geometry = geometry.buffer(0)
+        features.append((code, geometry))
         if code in COUNTRIES:
-            geometry = shape(feature["geometry"])
-            if not geometry.is_valid:
-                geometry = geometry.buffer(0)
             countries.setdefault(code, geometry)
 
     missing = sorted(set(COUNTRIES) - countries.keys() - CENTROIDS.keys())
     if missing:
         raise RuntimeError(f"No map polygon or centroid for: {', '.join(missing)}")
-    for directory, overview in ((OUTPUT, False), (OUTPUT / "overview", True)):
+    for folder, zoom in (("", 100), ("overview", 75), ("overview-50", 50), ("overview-33", 33)):
+        directory = OUTPUT / folder
         directory.mkdir(parents=True, exist_ok=True)
-        # The overview includes neighboring coastlines outside the original map's crop.
-        byte_limit = 200_000 if overview else 60_000
+        byte_limit = 60_000 if zoom == 100 else 200_000
         for code in COUNTRIES:
-            content = svg_for(code, features, countries, overview=overview)
+            content = svg_for(code, features, countries, zoom)
             path = directory / f"{code.lower()}.svg"
+            if content is None:
+                path.unlink(missing_ok=True)
+                continue
             if len(content.encode("utf-8")) >= byte_limit:
                 raise RuntimeError(f"{path} exceeds the {byte_limit // 1000} KB contract limit")
             path.write_text(content, encoding="utf-8")
-    print(f"Generated {len(COUNTRIES)} maps and overviews in {OUTPUT}")
+    print(f"Generated maps and available overviews for {len(COUNTRIES)} countries in {OUTPUT}")
 
 
 if __name__ == "__main__":

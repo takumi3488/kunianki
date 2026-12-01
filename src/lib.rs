@@ -110,6 +110,8 @@ pub fn build_app(config: AppConfig) -> Result<AppWindow, Box<dyn Error>> {
         None => fastrand::Rng::new(),
     };
     let ui = AppWindow::new()?;
+    ui.global::<slint_generated::MapAssets>()
+        .on_load(|country, zoom| map_image(country.as_str(), zoom));
     let sound = config.sound;
     {
         let sound = Rc::clone(&sound);
@@ -443,17 +445,22 @@ fn set_question(ui: &slint_generated::AppWindow, state: &AppState) {
         Vec::new()
     };
     let iso2_lower = country.iso2.to_ascii_lowercase();
-    let overview = if question.kind == quiz::QuestionKind::Map {
-        assets::map_overview_svg(&iso2_lower)
-    } else {
-        None
-    };
+    if question.kind == quiz::QuestionKind::Map {
+        let min_zoom = if assets::map_overview_33_svg(&iso2_lower).is_some() {
+            33
+        } else {
+            50
+        };
+        ui.set_question_map_min_zoom(min_zoom);
+        ui.set_question_map_country(iso2_lower.as_str().into());
+    }
     ui.set_question_number(ui_int(state.session.question_index() + 1));
     ui.set_total_questions(ui_int(state.session.question_count()));
     ui.set_score(ui_score(state.session.score()));
     ui.set_kind(kind_name(question.kind).into());
-    ui.set_question_image(country_image(&iso2_lower, question.kind));
-    ui.set_question_map_overview(svg_image(overview));
+    if question.kind == quiz::QuestionKind::Flag {
+        ui.set_question_image(svg_image(assets::flag_svg(&iso2_lower)));
+    }
     ui.set_hints(slint::ModelRc::new(slint::VecModel::from(hints)));
     ui.set_can_reveal_hint(
         question.kind == quiz::QuestionKind::Trivia
@@ -479,7 +486,7 @@ fn set_result(ui: &slint_generated::AppWindow, state: &AppState) {
         .map(|country| slint_generated::MissedItem {
             name: country.name_ja.as_str().into(),
             capital: country.capital_ja.as_str().into(),
-            flag: country_image(&country.iso2.to_ascii_lowercase(), quiz::QuestionKind::Flag),
+            flag: svg_image(assets::flag_svg(&country.iso2.to_ascii_lowercase())),
         })
         .collect::<Vec<_>>();
     ui.set_result_correct(ui_int(state.session.correct_count()));
@@ -644,11 +651,12 @@ fn kind_name(kind: quiz::QuestionKind) -> &'static str {
     }
 }
 
-fn country_image(iso2_lower: &str, kind: quiz::QuestionKind) -> slint::Image {
-    let svg = match kind {
-        quiz::QuestionKind::Flag => assets::flag_svg(iso2_lower),
-        quiz::QuestionKind::Map => assets::map_svg(iso2_lower),
-        quiz::QuestionKind::Trivia => None,
+fn map_image(iso2_lower: &str, zoom: i32) -> slint::Image {
+    let svg = match zoom {
+        33 => assets::map_overview_33_svg(iso2_lower),
+        50 => assets::map_overview_50_svg(iso2_lower),
+        75 => assets::map_overview_svg(iso2_lower),
+        _ => assets::map_svg(iso2_lower),
     };
     svg_image(svg)
 }

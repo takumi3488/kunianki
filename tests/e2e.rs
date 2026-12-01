@@ -111,6 +111,23 @@ fn map_display(app: &AppWindow) -> Result<ElementHandle, Box<dyn Error>> {
     Ok(display)
 }
 
+fn assert_map_zoom(display: &ElementHandle, percent: i32) {
+    let description = display.accessible_description().unwrap_or_default();
+    assert!(
+        description.contains(&format!("倍率 {percent}％")),
+        "expected {percent}% zoom, got {description:?}"
+    );
+}
+
+fn assert_map_loaded(app: &AppWindow) {
+    assert!(
+        ElementHandle::find_by_element_id(app, "MapViewer::map-loading")
+            .next()
+            .is_none(),
+        "the map should show the selected SVG, not its loading message"
+    );
+}
+
 fn tap(app: &AppWindow, label: &str) -> Result<(), Box<dyn Error>> {
     accessible_button(app, label)?.mock_single_click(slint::platform::PointerEventButton::Left);
     Ok(())
@@ -650,11 +667,8 @@ fn flag_and_map_questions_load_nonempty_images() -> Result<(), Box<dyn Error>> {
     let map_app = test_app(&progress)?;
     start_round(&map_app, "地図", "全地域")?;
     assert_eq!(map_app.get_kind().as_str(), "map");
-    let map_size = map_app.get_question_image().size();
-    assert!(
-        map_size.width > 0 && map_size.height > 0,
-        "map image should be nonempty"
-    );
+    element_by_id(&map_app, "MapViewer::map-image-element")?;
+    assert_map_loaded(&map_app);
 
     let flag_app = test_app(&progress)?;
     start_round(&flag_app, "国旗", "全地域")?;
@@ -819,15 +833,13 @@ fn map_overview_fills_phone_viewport_and_zooms_back_in() -> Result<(), Box<dyn E
 
     let display = map_display(&app)?;
     let image = element_by_id(&app, "MapViewer::map-image-element")?;
-    for _ in 0..2 {
+    assert_map_zoom(&display, 100);
+    for scale in [75, 50, 33, 33, 33] {
         tap(&app, "地図を縮小")?;
+        assert_map_zoom(&display, scale);
+        assert_map_loaded(&app);
+        assert_eq!(image.size(), display.size(), "same map frame at {scale}%");
     }
-    assert!(
-        display
-            .accessible_description()
-            .is_some_and(|description| description.contains("倍率 75％")),
-        "zoom-out should stop at the overview"
-    );
     let position = display.absolute_position();
     let size = display.size();
     display.mock_drag(
@@ -841,16 +853,58 @@ fn map_overview_fills_phone_viewport_and_zooms_back_in() -> Result<(), Box<dyn E
         "the overview should fill the map viewport"
     );
 
-    for scale in [100, 150] {
+    for scale in [50, 75, 100, 150] {
         tap(&app, "地図を拡大")?;
-        assert!(
-            display
-                .accessible_description()
-                .is_some_and(|description| description.contains(&format!("倍率 {scale}％"))),
-            "zoom-in should return to the existing scale stops"
-        );
+        assert_map_zoom(&display, scale);
     }
     assert_image_centered_in_viewport(&display, &image);
+    Ok(())
+}
+
+#[test]
+fn map_world_edge_stops_at_fifty_and_next_question_restores_normal_floor()
+-> Result<(), Box<dyn Error>> {
+    i_slint_backend_testing::init_no_event_loop();
+    let countries = data::load_countries()?;
+    let seed = (0..2048_u64)
+        .find(|seed| {
+            let mut rng = fastrand::Rng::with_seed(*seed);
+            quiz::generate_round(
+                &countries,
+                quiz::Mode::Map,
+                quiz::RegionFilter::All,
+                &mut rng,
+                10,
+            )
+            .first()
+            .is_some_and(|question| countries[question.country].iso2 == "RU")
+        })
+        .ok_or_else(|| io::Error::other("no seeded map round starts at the world edge"))?;
+    let progress = TestProgress::new()?;
+    let app = test_app_with_seed(&progress, seed)?;
+    app.window().set_size(slint::PhysicalSize::new(320, 700));
+    start_round(&app, "地図", "全地域")?;
+
+    let display = map_display(&app)?;
+    for scale in [75, 50, 50, 50] {
+        tap(&app, "地図を縮小")?;
+        assert_map_zoom(&display, scale);
+    }
+    tap(&app, "地図を拡大")?;
+    assert_map_zoom(&display, 75);
+    tap(&app, "地図を縮小")?;
+    let (_, correct, _) = answer_question(&app, 0)?;
+    assert_eq!(correct, "ロシア");
+    assert_map_zoom(&display, 50);
+    tap(&app, "次の問題へ")?;
+    settle();
+    assert_map_zoom(&display, 100);
+    for scale in [75, 50, 33] {
+        tap(&app, "地図を縮小")?;
+        assert_map_zoom(&display, scale);
+    }
+    tap(&app, "地図をリセット")?;
+    assert_map_zoom(&display, 100);
     Ok(())
 }
 
@@ -865,7 +919,29 @@ fn map_answer_preserves_view_until_next_question() -> Result<(), Box<dyn Error>>
     let display = map_display(&app)?;
     let flickable = element_by_id(&app, "MapViewer::map-flickable")?;
     let image = element_by_id(&app, "MapViewer::map-image-element")?;
+    for _ in 0..3 {
+        tap(&app, "地図を縮小")?;
+    }
+    assert_map_zoom(&display, 33);
+    for scale in [50, 75, 100] {
+        tap(&app, "地図を拡大")?;
+        assert_map_zoom(&display, scale);
+    }
     tap(&app, "地図を拡大")?;
+    let position = flickable.absolute_position();
+    let size = flickable.size();
+    let centered_image = image.absolute_position();
+    flickable.mock_drag(
+        LogicalPosition::new(
+            position.x + size.width / 4.0,
+            position.y + size.height / 4.0,
+        ),
+        PointerEventButton::Left,
+    );
+    assert!(
+        (image.absolute_position().x - centered_image.x).abs() > 1.0,
+        "the map should pan after returning from the wider view"
+    );
     let viewport_position_before_answer = flickable.absolute_position();
     let viewport_size_before_answer = flickable.size();
     let image_position_before_answer = image.absolute_position();
