@@ -300,6 +300,7 @@ component MapControlButton inherits Rectangle {
 
 component MapViewer inherits Rectangle {
     in property <image> map-image;
+    in property <image> map-overview;
     in property <int> question-number;
     in property <bool> enabled: true;
 
@@ -307,6 +308,7 @@ component MapViewer inherits Rectangle {
     private property <length> map-size:
         min(root.width, max(root.height - 52px, 0px));
     private property <length> previous-map-size;
+    private property <int> min-zoom-percent: 75;
     private property <int> max-zoom-percent:
         root.map-size * 300 / 100 <= 1600px ? 300
         : root.map-size * 250 / 100 <= 1600px ? 250
@@ -319,11 +321,12 @@ component MapViewer inherits Rectangle {
     }
 
     function zoom-to(next: int) {
-        let target = min(max(next, 100), root.max-zoom-percent);
+        let target = min(max(next, root.min-zoom-percent), root.max-zoom-percent);
+        let scale = max(target, 100) / max(root.zoom-percent, 100);
         map-flickable.content-x = (map-flickable.content-x - map-flickable.width / 2)
-            * target / root.zoom-percent + map-flickable.width / 2;
+            * scale + map-flickable.width / 2;
         map-flickable.content-y = (map-flickable.content-y - map-flickable.height / 2)
-            * target / root.zoom-percent + map-flickable.height / 2;
+            * scale + map-flickable.height / 2;
         root.zoom-percent = target;
     }
 
@@ -338,8 +341,8 @@ component MapViewer inherits Rectangle {
         y: 52px + (root.height - 52px - root.map-size) / 2;
         width: root.map-size;
         height: root.map-size;
-        content-width: map-flickable.width * root.zoom-percent / 100;
-        content-height: map-flickable.height * root.zoom-percent / 100;
+        content-width: map-flickable.width * max(root.zoom-percent, 100) / 100;
+        content-height: map-flickable.height * max(root.zoom-percent, 100) / 100;
         interactive: root.enabled;
         mouse-drag-pan-enabled: root.enabled;
         accessible-role: image;
@@ -359,7 +362,7 @@ component MapViewer inherits Rectangle {
         map-image-element := Image {
             x: 0px;
             y: 0px;
-            source: root.map-image;
+            source: root.zoom-percent < 100 ? root.map-overview : root.map-image;
             width: map-flickable.content-width;
             height: map-flickable.content-height;
             image-fit: contain;
@@ -377,13 +380,13 @@ component MapViewer inherits Rectangle {
             label: "地図を拡大";
             glyph: "＋";
             enabled: root.enabled && root.zoom-percent < root.max-zoom-percent;
-            tapped => { root.zoom-to(root.zoom-percent + 50); }
+            tapped => { root.zoom-to(root.zoom-percent < 100 ? 100 : root.zoom-percent + 50); }
         }
 
         MapControlButton {
             label: "地図を縮小";
             glyph: "−";
-            enabled: root.enabled && root.zoom-percent > 100;
+            enabled: root.enabled && root.zoom-percent > root.min-zoom-percent;
             tapped => { root.zoom-to(root.zoom-percent - 50); }
         }
 
@@ -404,7 +407,8 @@ component MapViewer inherits Rectangle {
     changed map-size => {
         let target = min(root.zoom-percent, root.max-zoom-percent);
         if (root.previous-map-size > 0px) {
-            let scale = root.map-size / root.previous-map-size * target / root.zoom-percent;
+            let scale = root.map-size / root.previous-map-size
+                * max(target, 100) / max(root.zoom-percent, 100);
             map-flickable.content-x = (map-flickable.content-x - root.previous-map-size / 2)
                 * scale + root.map-size / 2;
             map-flickable.content-y = (map-flickable.content-y - root.previous-map-size / 2)
@@ -426,6 +430,7 @@ component MapViewer inherits Rectangle {
 
 component MapQuizBody inherits Rectangle {
     in property <image> map-image;
+    in property <image> map-overview;
     in property <int> question-number;
     in property <[string]> choices;
     in property <int> selected-index: -1;
@@ -461,6 +466,7 @@ component MapQuizBody inherits Rectangle {
         width: root.map-width;
         height: root.map-height;
         map-image: root.map-image;
+        map-overview: root.map-overview;
         question-number: root.question-number;
         enabled: root.enabled;
     }
@@ -582,6 +588,7 @@ export component AppWindow inherits Window {
     in property <int> score;
     in property <string> kind;
     in property <image> question-image;
+    in property <image> question-map-overview;
     in property <[string]> hints;
     in property <bool> can-reveal-hint;
     in property <[string]> choices;
@@ -1364,6 +1371,7 @@ export component AppWindow inherits Window {
 
             if root.kind == "map": MapQuizBody {
                 map-image: root.question-image;
+                map-overview: root.question-map-overview;
                 question-number: root.question-number;
                 choices: root.choices;
                 selected-index: root.selected-index;

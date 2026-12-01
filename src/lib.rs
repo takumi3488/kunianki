@@ -442,12 +442,18 @@ fn set_question(ui: &slint_generated::AppWindow, state: &AppState) {
     } else {
         Vec::new()
     };
-    let question_image = country_image(country, question.kind);
+    let iso2_lower = country.iso2.to_ascii_lowercase();
+    let overview = if question.kind == quiz::QuestionKind::Map {
+        assets::map_overview_svg(&iso2_lower)
+    } else {
+        None
+    };
     ui.set_question_number(ui_int(state.session.question_index() + 1));
     ui.set_total_questions(ui_int(state.session.question_count()));
     ui.set_score(ui_score(state.session.score()));
     ui.set_kind(kind_name(question.kind).into());
-    ui.set_question_image(question_image);
+    ui.set_question_image(country_image(&iso2_lower, question.kind));
+    ui.set_question_map_overview(svg_image(overview));
     ui.set_hints(slint::ModelRc::new(slint::VecModel::from(hints)));
     ui.set_can_reveal_hint(
         question.kind == quiz::QuestionKind::Trivia
@@ -473,7 +479,7 @@ fn set_result(ui: &slint_generated::AppWindow, state: &AppState) {
         .map(|country| slint_generated::MissedItem {
             name: country.name_ja.as_str().into(),
             capital: country.capital_ja.as_str().into(),
-            flag: country_image(country, quiz::QuestionKind::Flag),
+            flag: country_image(&country.iso2.to_ascii_lowercase(), quiz::QuestionKind::Flag),
         })
         .collect::<Vec<_>>();
     ui.set_result_correct(ui_int(state.session.correct_count()));
@@ -638,13 +644,16 @@ fn kind_name(kind: quiz::QuestionKind) -> &'static str {
     }
 }
 
-fn country_image(country: &data::Country, kind: quiz::QuestionKind) -> slint::Image {
-    let iso2_lower = country.iso2.to_ascii_lowercase();
+fn country_image(iso2_lower: &str, kind: quiz::QuestionKind) -> slint::Image {
     let svg = match kind {
-        quiz::QuestionKind::Flag => assets::flag_svg(&iso2_lower),
-        quiz::QuestionKind::Map => assets::map_svg(&iso2_lower),
+        quiz::QuestionKind::Flag => assets::flag_svg(iso2_lower),
+        quiz::QuestionKind::Map => assets::map_svg(iso2_lower),
         quiz::QuestionKind::Trivia => None,
     };
+    svg_image(svg)
+}
+
+fn svg_image(svg: Option<&[u8]>) -> slint::Image {
     svg.and_then(|svg| slint::Image::load_from_svg_data(svg).ok())
         .unwrap_or_default()
 }

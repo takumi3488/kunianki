@@ -69,7 +69,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::assets::{flag_svg, map_svg};
+    use crate::assets::{flag_svg, map_overview_svg, map_svg};
 
     #[test]
     fn embedded_countries_and_assets_meet_data_contract() -> Result<(), Box<dyn Error>> {
@@ -147,16 +147,18 @@ mod tests {
             *region_counts.entry(country.region).or_insert(0) += 1;
 
             let iso2_lower = country.iso2.to_ascii_lowercase();
-            let flag = flag_svg(&iso2_lower)
-                .ok_or_else(|| io::Error::other(format!("missing flag SVG: {}", country.iso2)))?;
-            let _flag_image = slint::Image::load_from_svg_data(flag).map_err(|error| {
-                io::Error::other(format!("invalid flag SVG for {}: {error}", country.iso2))
-            })?;
-            let map = map_svg(&iso2_lower)
-                .ok_or_else(|| io::Error::other(format!("missing map SVG: {}", country.iso2)))?;
-            let _map_image = slint::Image::load_from_svg_data(map).map_err(|error| {
-                io::Error::other(format!("invalid map SVG for {}: {error}", country.iso2))
-            })?;
+            for (name, svg) in [
+                ("flag", flag_svg(&iso2_lower)),
+                ("map", map_svg(&iso2_lower)),
+                ("map overview", map_overview_svg(&iso2_lower)),
+            ] {
+                let svg = svg.ok_or_else(|| {
+                    io::Error::other(format!("missing {name} SVG: {}", country.iso2))
+                })?;
+                slint::Image::load_from_svg_data(svg).map_err(|error| {
+                    io::Error::other(format!("invalid {name} SVG for {}: {error}", country.iso2))
+                })?;
+            }
         }
 
         for region in [

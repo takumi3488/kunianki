@@ -64,6 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut source = String::new();
     append_asset_lookup(&mut source, "flag_svg", "assets/flags")?;
     append_asset_lookup(&mut source, "map_svg", "assets/maps")?;
+    append_asset_lookup(&mut source, "map_overview_svg", "assets/maps/overview")?;
 
     let out_dir = env::var("OUT_DIR")?;
     fs::write(Path::new(&out_dir).join("assets.rs"), source)?;

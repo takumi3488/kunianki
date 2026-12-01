@@ -13,7 +13,6 @@ import statistics
 import urllib.request
 from pathlib import Path
 
-from shapely import affinity
 from shapely.geometry import Point, box, shape
 from shapely.ops import transform
 
@@ -21,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson"
 CACHE = ROOT / "target" / "ne_50m_admin_0_countries.geojson"
 OUTPUT = ROOT / "assets" / "maps"
+OVERVIEW_SCALE = 0.75  # Match MapViewer's minimum zoom.
 COUNTRIES = """
 AD AE AF AG AL AM AO AR AT AU AZ BA BB BD BE BF BG BH BI BJ BN BO BR BS BT BW BY BZ
 CA CD CF CG CH CI CL CM CN CO CR CU CV CY CZ DE DJ DK DM DO DZ EC EE EG ER ES ET FI
@@ -141,9 +141,9 @@ def polygon_paths(geometry):
             yield " ".join(pieces)
 
 
-def svg_for(code, features, countries):
+def svg_for(code, features, countries, *, overview=False):
     country = countries.get(code)
-    context_codes = FOCUS_CONTEXT.get(code)
+    context_codes = None if overview else FOCUS_CONTEXT.get(code)
     fallback = CENTROIDS.get(code)
     if country is None and fallback is None:
         raise RuntimeError(f"No Natural Earth polygon or known centroid for {code}")
@@ -170,6 +170,13 @@ def svg_for(code, features, countries):
     else:
         cx = cy = 0.0
         side = 5.0
+    if overview:
+        # Do not expand beyond the poles unless the original crop already extends there.
+        south = min(-90 - center_lat, cy - side / 2)
+        north = max(90 - center_lat, cy + side / 2)
+        side /= OVERVIEW_SCALE
+        cy = min(max(cy, south + side / 2), north - side / 2)
+    tolerance = 0.15 / OVERVIEW_SCALE if overview else 0.15
     half = side / 2
     crop = box(cx - half, cy - half, cx + half, cy + half)
 
@@ -196,7 +203,7 @@ def svg_for(code, features, countries):
             projected_geometry = projected_geometry.buffer(0)
         if not projected_geometry.intersects(crop):
             continue
-        clipped = projected_geometry.intersection(crop).simplify(0.15, preserve_topology=True)
+        clipped = projected_geometry.intersection(crop).simplify(tolerance, preserve_topology=True)
         if not clipped.is_empty:
             projected.append((feature_code, clipped))
 
@@ -235,14 +242,17 @@ def main():
     missing = sorted(set(COUNTRIES) - countries.keys() - CENTROIDS.keys())
     if missing:
         raise RuntimeError(f"No map polygon or centroid for: {', '.join(missing)}")
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    for code in COUNTRIES:
-        content = svg_for(code, features, countries)
-        path = OUTPUT / f"{code.lower()}.svg"
-        path.write_text(content, encoding="utf-8")
-        if path.stat().st_size >= 60_000:
-            raise RuntimeError(f"{path} exceeds the 60 KB contract limit")
-    print(f"Generated {len(COUNTRIES)} maps in {OUTPUT}")
+    for directory, overview in ((OUTPUT, False), (OUTPUT / "overview", True)):
+        directory.mkdir(parents=True, exist_ok=True)
+        # The overview includes neighboring coastlines outside the original map's crop.
+        byte_limit = 200_000 if overview else 60_000
+        for code in COUNTRIES:
+            content = svg_for(code, features, countries, overview=overview)
+            path = directory / f"{code.lower()}.svg"
+            if len(content.encode("utf-8")) >= byte_limit:
+                raise RuntimeError(f"{path} exceeds the {byte_limit // 1000} KB contract limit")
+            path.write_text(content, encoding="utf-8")
+    print(f"Generated {len(COUNTRIES)} maps and overviews in {OUTPUT}")
 
 
 if __name__ == "__main__":
