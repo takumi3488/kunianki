@@ -18,6 +18,10 @@ export global SoundEvents {
     callback tap();
 }
 
+export global MapAssets {
+    pure callback load(string, int) -> image;
+}
+
 export global AtlasColors {
     out property <color> canvas: #edf3f1;
     out property <color> paper: #ffffff;
@@ -299,16 +303,17 @@ component MapControlButton inherits Rectangle {
 }
 
 component MapViewer inherits Rectangle {
-    in property <image> map-image;
-    in property <image> map-overview;
+    in property <string> country;
+    in property <int> min-zoom-percent;
     in property <int> question-number;
     in property <bool> enabled: true;
 
     private property <int> zoom-percent: 100;
+    private property <image> map-image: MapAssets.load(root.country, min(root.zoom-percent, 100));
     private property <length> map-size:
         min(root.width, max(root.height - 52px, 0px));
     private property <length> previous-map-size;
-    private property <int> min-zoom-percent: 75;
+    private property <int> upper-zoom-step: 50;
     private property <int> max-zoom-percent:
         root.map-size * 300 / 100 <= 1600px ? 300
         : root.map-size * 250 / 100 <= 1600px ? 250
@@ -349,7 +354,7 @@ component MapViewer inherits Rectangle {
         accessible-label: "地図の表示領域";
         accessible-description: "倍率 \{root.zoom-percent}％。地図をドラッグして移動できます。";
 
-        if root.map-image.width == 0: Text {
+        if root.map-image.width == 0: map-loading := Text {
             text: "地図を読み込みます";
             color: AtlasColors.muted;
             font-size: 13px;
@@ -362,7 +367,7 @@ component MapViewer inherits Rectangle {
         map-image-element := Image {
             x: 0px;
             y: 0px;
-            source: root.zoom-percent < 100 ? root.map-overview : root.map-image;
+            source: root.map-image;
             width: map-flickable.content-width;
             height: map-flickable.content-height;
             image-fit: contain;
@@ -380,14 +385,24 @@ component MapViewer inherits Rectangle {
             label: "地図を拡大";
             glyph: "＋";
             enabled: root.enabled && root.zoom-percent < root.max-zoom-percent;
-            tapped => { root.zoom-to(root.zoom-percent < 100 ? 100 : root.zoom-percent + 50); }
+            tapped => {
+                let target = root.zoom-percent == 33 ? 50
+                    : root.zoom-percent < 100 ? root.zoom-percent + 25
+                    : root.zoom-percent + root.upper-zoom-step;
+                root.zoom-to(target);
+            }
         }
 
         MapControlButton {
             label: "地図を縮小";
             glyph: "−";
             enabled: root.enabled && root.zoom-percent > root.min-zoom-percent;
-            tapped => { root.zoom-to(root.zoom-percent - 50); }
+            tapped => {
+                let target = root.zoom-percent <= 50 ? root.min-zoom-percent
+                    : root.zoom-percent <= 100 ? root.zoom-percent - 25
+                    : root.zoom-percent - root.upper-zoom-step;
+                root.zoom-to(target);
+            }
         }
 
         MapControlButton {
@@ -429,8 +444,8 @@ component MapViewer inherits Rectangle {
 }
 
 component MapQuizBody inherits Rectangle {
-    in property <image> map-image;
-    in property <image> map-overview;
+    in property <string> country;
+    in property <int> min-zoom-percent;
     in property <int> question-number;
     in property <[string]> choices;
     in property <int> selected-index: -1;
@@ -465,8 +480,8 @@ component MapQuizBody inherits Rectangle {
         y: 0px;
         width: root.map-width;
         height: root.map-height;
-        map-image: root.map-image;
-        map-overview: root.map-overview;
+        country: root.country;
+        min-zoom-percent: root.min-zoom-percent;
         question-number: root.question-number;
         enabled: root.enabled;
     }
@@ -588,7 +603,8 @@ export component AppWindow inherits Window {
     in property <int> score;
     in property <string> kind;
     in property <image> question-image;
-    in property <image> question-map-overview;
+    in property <string> question-map-country;
+    in property <int> question-map-min-zoom;
     in property <[string]> hints;
     in property <bool> can-reveal-hint;
     in property <[string]> choices;
@@ -1370,8 +1386,8 @@ export component AppWindow inherits Window {
             }
 
             if root.kind == "map": MapQuizBody {
-                map-image: root.question-image;
-                map-overview: root.question-map-overview;
+                country: root.question-map-country;
+                min-zoom-percent: root.question-map-min-zoom;
                 question-number: root.question-number;
                 choices: root.choices;
                 selected-index: root.selected-index;

@@ -69,7 +69,9 @@ mod tests {
     };
 
     use super::*;
-    use crate::assets::{flag_svg, map_overview_svg, map_svg};
+    use crate::assets::{
+        flag_svg, map_overview_33_svg, map_overview_50_svg, map_overview_svg, map_svg,
+    };
 
     #[test]
     fn embedded_countries_and_assets_meet_data_contract() -> Result<(), Box<dyn Error>> {
@@ -174,6 +176,60 @@ mod tests {
                 "fewer than four countries in {region:?}"
             );
         }
+
+        Ok(())
+    }
+
+    fn map_view_box_width(svg: &[u8]) -> Result<f64, Box<dyn Error>> {
+        let (_, view_box) = std::str::from_utf8(svg)?
+            .split_once("viewBox=\"")
+            .ok_or_else(|| io::Error::other("missing SVG viewBox"))?;
+        Ok(view_box
+            .split_ascii_whitespace()
+            .nth(2)
+            .ok_or_else(|| io::Error::other("missing SVG viewBox width"))?
+            .parse()?)
+    }
+
+    #[test]
+    fn wider_maps_add_geography_without_moving_the_fiji_marker() -> Result<(), Box<dyn Error>> {
+        let countries = load_countries()?;
+        let mut world_edge = Vec::new();
+        for country in &countries {
+            let code = country.iso2.to_ascii_lowercase();
+            let overview = map_overview_svg(&code)
+                .ok_or_else(|| io::Error::other(format!("missing 75% map for {code}")))?;
+            let wide = map_overview_50_svg(&code)
+                .ok_or_else(|| io::Error::other(format!("missing 50% map for {code}")))?;
+            assert!(
+                map_view_box_width(wide)? > map_view_box_width(overview)?,
+                "50% must reveal more geography for {code}"
+            );
+            slint::Image::load_from_svg_data(wide)?;
+            if let Some(widest) = map_overview_33_svg(&code) {
+                assert!(
+                    map_view_box_width(widest)? > map_view_box_width(wide)?,
+                    "33% must reveal more geography for {code}"
+                );
+                slint::Image::load_from_svg_data(widest)?;
+                if code == "fj" {
+                    let marker = |svg: &'static [u8]| -> Result<&'static str, Box<dyn Error>> {
+                        std::str::from_utf8(svg)?
+                            .split_once("<circle ")
+                            .and_then(|(_, circle)| circle.split_once("/>"))
+                            .map(|(attributes, _)| attributes)
+                            .ok_or_else(|| io::Error::other("Fiji marker is missing").into())
+                    };
+                    assert_eq!(marker(overview)?, marker(wide)?);
+                    assert_eq!(marker(wide)?, marker(widest)?);
+                }
+            } else {
+                world_edge.push(code);
+                let longitude_span = map_view_box_width(wide)? / 63_f64.to_radians().cos();
+                assert!((longitude_span - 360.0).abs() < 0.01);
+            }
+        }
+        assert_eq!(world_edge, ["ru"]);
 
         Ok(())
     }
