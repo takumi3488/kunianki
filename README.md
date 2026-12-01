@@ -13,7 +13,7 @@ During a quiz, **中断** asks for confirmation. Answered progress is kept; an u
 | <img src="docs/screenshots/quiz-map.png" width="240" alt="Native Android map question"> | <img src="docs/screenshots/quiz-trivia.png" width="240" alt="Native Android trivia question with three hints"> | <img src="docs/screenshots/result.png" width="240" alt="Native Android result with missed countries"> |
 
 Captured from an iPhone 17 Simulator (iOS 26.5) and an API 36 Android Emulator. Additional native captures: [iPhone flag](docs/screenshots/ios-flag.png), [iPhone result](docs/screenshots/ios-result.png), [iPad home](docs/screenshots/ipad-home.png), [iPad quiz](docs/screenshots/ipad-quiz.png).
-Map questions expand into the available quiz area. Use the on-screen zoom and reset controls or drag to pan. Zoom out through 75% and 50% to 33% for more surrounding geography. If 50% already spans the globe, zoom out stops there. Reset returns to 100%. Zoom tops out at 300%, with larger maps capped so the zoomed map stays within 1600 logical pixels when possible. Pinch zoom is not supported.
+Map questions fill the area below the map controls. Drag or use the direction buttons to explore the surrounding geography. At the edge of the world, the map keeps its scale and does not repeat. Zoom out through 75% and 50% to 33%, or stop at 50% if the map already spans the globe. Reset returns to the centered 100% view. Zoom tops out at 300%, with a lower limit on large screens. Pinch zoom is not supported.
 Flag images have a subtle frame in both questions and results, keeping white edges visible.
 
 ## Run on desktop

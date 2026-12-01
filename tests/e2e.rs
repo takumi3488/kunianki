@@ -158,7 +158,15 @@ fn assert_map_toolbar_outside_viewport(app: &AppWindow) -> Result<(), Box<dyn Er
     let viewport = element_by_id(app, "MapViewer::map-flickable")?;
     let viewport_position = viewport.absolute_position();
     let viewport_size = viewport.size();
-    for label in ["地図を拡大", "地図を縮小", "地図をリセット"] {
+    for label in [
+        "地図を拡大",
+        "地図を縮小",
+        "地図をリセット",
+        "地図を左へ移動",
+        "地図を右へ移動",
+        "地図を上へ移動",
+        "地図を下へ移動",
+    ] {
         let control = accessible_button(app, label)?;
         let position = control.absolute_position();
         let size = control.size();
@@ -173,31 +181,14 @@ fn assert_map_toolbar_outside_viewport(app: &AppWindow) -> Result<(), Box<dyn Er
     Ok(())
 }
 
-fn assert_image_centered_in_viewport(viewport: &ElementHandle, image: &ElementHandle) {
-    let viewport_position = viewport.absolute_position();
-    let viewport_size = viewport.size();
-    let image_position = image.absolute_position();
-    let image_size = image.size();
-    assert!(
-        (image_position.x + image_size.width / 2.0
-            - viewport_position.x
-            - viewport_size.width / 2.0)
-            .abs()
-            < 1.0,
-        "the map's center target should remain horizontally visible (viewport x={}, width={}, image x={}, width={})",
-        viewport_position.x,
-        viewport_size.width,
-        image_position.x,
-        image_size.width
-    );
-    assert!(
-        (image_position.y + image_size.height / 2.0
-            - viewport_position.y
-            - viewport_size.height / 2.0)
-            .abs()
-            < 1.0,
-        "the map's center target should remain vertically visible"
-    );
+fn assert_map_covers_viewport(viewport: &ElementHandle, image: &ElementHandle) {
+    let v = viewport.absolute_position();
+    let vs = viewport.size();
+    let p = image.absolute_position();
+    let ps = image.size();
+    assert!(p.x <= v.x + 1.0 && p.y <= v.y + 1.0);
+    assert!(p.x + ps.width + 1.0 >= v.x + vs.width);
+    assert!(p.y + ps.height + 1.0 >= v.y + vs.height);
 }
 
 fn test_app(progress: &TestProgress) -> Result<AppWindow, Box<dyn Error>> {
@@ -742,6 +733,8 @@ fn map_zoom_pan_and_reset_clamp_to_map_bounds() -> Result<(), Box<dyn Error>> {
         assert_inside_window(&accessible_button(&app, label)?, 320.0, 700.0);
     }
     assert_map_toolbar_outside_viewport(&app)?;
+    let initial_position = image.absolute_position();
+    let initial_size = image.size();
 
     for _ in 0..5 {
         tap(&app, "地図を拡大")?;
@@ -763,9 +756,8 @@ fn map_zoom_pan_and_reset_clamp_to_map_bounds() -> Result<(), Box<dyn Error>> {
     let viewport_position = flickable.absolute_position();
     let viewport_size = flickable.size();
     let image_size = image.size();
-    assert!((image_size.width - viewport_size.width * 3.0).abs() < 1.0);
-    assert!((image_size.height - viewport_size.height * 3.0).abs() < 1.0);
-    assert_image_centered_in_viewport(&flickable, &image);
+    assert!(image_size.width > viewport_size.width && image_size.height > viewport_size.height);
+    assert_map_covers_viewport(&flickable, &image);
     flickable.mock_drag(
         LogicalPosition::new(
             viewport_position.x + viewport_size.width / 2.0 - viewport_size.width * 3.0,
@@ -794,18 +786,10 @@ fn map_zoom_pan_and_reset_clamp_to_map_bounds() -> Result<(), Box<dyn Error>> {
     );
     let reduced_size = image.size();
     let reduced_position = image.absolute_position();
-    assert!((reduced_size.width - viewport_size.width * 2.5).abs() < 1.0);
-    assert!((reduced_size.height - viewport_size.height * 2.5).abs() < 1.0);
-    assert!(
-        (reduced_position.x - (viewport_position.x + viewport_size.width - reduced_size.width))
-            .abs()
-            < 1.0
-    );
-    assert!(
-        (reduced_position.y - (viewport_position.y + viewport_size.height - reduced_size.height))
-            .abs()
-            < 1.0
-    );
+    assert!(reduced_size.width < image_size.width && reduced_size.height < image_size.height);
+    assert_map_covers_viewport(&flickable, &image);
+    assert!(reduced_position.x < viewport_position.x - 1.0);
+    assert!(reduced_position.y < viewport_position.y - 1.0);
 
     tap(&app, "地図をリセット")?;
     settle();
@@ -815,11 +799,9 @@ fn map_zoom_pan_and_reset_clamp_to_map_bounds() -> Result<(), Box<dyn Error>> {
             .is_some_and(|description| description.contains("倍率 100％")),
         "reset should restore the original map scale"
     );
-    let reset_position = image.absolute_position();
-    assert!((reset_position.x - viewport_position.x).abs() < 1.0);
-    assert!((reset_position.y - viewport_position.y).abs() < 1.0);
-    assert!((image.size().width - viewport_size.width).abs() < 1.0);
-    assert!((image.size().height - viewport_size.height).abs() < 1.0);
+    assert_eq!(image.absolute_position(), initial_position);
+    assert_eq!(image.size(), initial_size);
+    assert_map_covers_viewport(&flickable, &image);
     Ok(())
 }
 
@@ -833,31 +815,45 @@ fn map_overview_fills_phone_viewport_and_zooms_back_in() -> Result<(), Box<dyn E
 
     let display = map_display(&app)?;
     let image = element_by_id(&app, "MapViewer::map-image-element")?;
+    let size = display.size();
+    let position = display.absolute_position();
+    assert!(
+        (size.width - 296.0).abs() < 1.0,
+        "map fills the phone width"
+    );
     assert_map_zoom(&display, 100);
     for scale in [75, 50, 33, 33, 33] {
         tap(&app, "地図を縮小")?;
         assert_map_zoom(&display, scale);
         assert_map_loaded(&app);
-        assert_eq!(image.size(), display.size(), "same map frame at {scale}%");
+        assert_map_covers_viewport(&display, &image);
     }
-    let position = display.absolute_position();
-    let size = display.size();
+    display.mock_single_click(PointerEventButton::Left);
+    assert!(!app.get_answered(), "tapping a map does not answer");
+    let before = image.absolute_position();
+    let choice = app
+        .get_choices()
+        .row_data(0)
+        .ok_or_else(|| io::Error::other("missing first choice"))?;
+    let tile = accessible_button(&app, &format!("選択肢 1: {choice}"))?;
+    let tile_position = tile.absolute_position();
     display.mock_drag(
-        LogicalPosition::new(position.x, position.y),
+        LogicalPosition::new(position.x + 10.0, tile_position.y + 10.0),
         PointerEventButton::Left,
     );
-    assert_eq!(image.absolute_position(), position);
-    assert_eq!(
-        image.size(),
-        size,
-        "the overview should fill the map viewport"
+    let after = image.absolute_position();
+    assert!((after.x - before.x).abs() > 1.0 && (after.y - before.y).abs() > 1.0);
+    assert!(
+        !app.get_answered(),
+        "a map drag ending over a choice does not answer"
     );
+    assert_map_covers_viewport(&display, &image);
 
     for scale in [50, 75, 100, 150] {
         tap(&app, "地図を拡大")?;
         assert_map_zoom(&display, scale);
     }
-    assert_image_centered_in_viewport(&display, &image);
+    assert_map_covers_viewport(&display, &image);
     Ok(())
 }
 
@@ -890,6 +886,18 @@ fn map_world_edge_stops_at_fifty_and_next_question_restores_normal_floor()
         tap(&app, "地図を縮小")?;
         assert_map_zoom(&display, scale);
     }
+    let image = element_by_id(&app, "MapViewer::map-image-element")?;
+    assert!(
+        display.size().width < 296.0,
+        "longitude bound narrows only the viewport"
+    );
+    let edge = image.absolute_position();
+    invoke(&app, "地図を左へ移動")?;
+    invoke(&app, "地図を右へ移動")?;
+    assert_eq!(image.absolute_position().x.to_bits(), edge.x.to_bits());
+    invoke(&app, "地図を下へ移動")?;
+    assert!((image.absolute_position().y - edge.y).abs() > 1.0);
+    assert_map_covers_viewport(&display, &image);
     tap(&app, "地図を拡大")?;
     assert_map_zoom(&display, 75);
     tap(&app, "地図を縮小")?;
@@ -992,7 +1000,7 @@ fn map_zoom_respects_raster_budget_when_layout_grows() -> Result<(), Box<dyn Err
     let viewport = element_by_id(&app, "MapViewer::map-flickable")?;
     let image = element_by_id(&app, "MapViewer::map-image-element")?;
     assert_map_toolbar_outside_viewport(&app)?;
-    let initial_viewport_width = viewport.size().width;
+    let before = viewport.size();
     for _ in 0..5 {
         tap(&app, "地図を拡大")?;
     }
@@ -1006,12 +1014,12 @@ fn map_zoom_respects_raster_budget_when_layout_grows() -> Result<(), Box<dyn Err
         !zoomed_description.contains("倍率 300％"),
         "a large map should stop below 300 percent"
     );
-    assert_image_centered_in_viewport(&viewport, &image);
+    assert_map_covers_viewport(&viewport, &image);
 
     app.window().set_size(slint::PhysicalSize::new(1032, 1376));
     settle();
     assert!(
-        viewport.size().width > initial_viewport_width,
+        viewport.size().width.min(viewport.size().height) > before.width.min(before.height),
         "the portrait layout should provide a larger map base size"
     );
     let clamped_description = display.accessible_description().unwrap_or_default();
@@ -1023,7 +1031,7 @@ fn map_zoom_respects_raster_budget_when_layout_grows() -> Result<(), Box<dyn Err
         image.size().width <= 1600.0 && image.size().height <= 1600.0,
         "resizing should keep the rendered map within 1600 logical pixels"
     );
-    assert_image_centered_in_viewport(&viewport, &image);
+    assert_map_covers_viewport(&viewport, &image);
     let clamped_size = image.size();
     tap(&app, "地図を拡大")?;
     assert!(
@@ -1102,6 +1110,12 @@ fn map_long_choices_use_full_width_single_column_tiles() -> Result<(), Box<dyn E
     let image_position_before_answer = image.absolute_position();
     let image_size_before_answer = image.size();
     assert_map_toolbar_outside_viewport(&app)?;
+    let tile_position = long_tile.absolute_position();
+    long_tile.mock_drag(
+        LogicalPosition::new(tile_position.x + 30.0, tile_position.y + 20.0),
+        PointerEventButton::Left,
+    );
+    assert!(!app.get_answered(), "a drag within a choice is not a tap");
     long_tile.mock_single_click(slint::platform::PointerEventButton::Left);
     assert!(app.get_answered());
     let next = accessible_button(&app, "次の問題へ")?;
@@ -2223,12 +2237,10 @@ fn map_quit_confirmation_cancel_and_restart_preserve_and_reset_view() -> Result<
             .is_some_and(|description| description.contains("倍率 100％")),
         "a new map round should reset zoom"
     );
-    assert!(
-        (new_image.absolute_position().x - new_viewport.absolute_position().x).abs() < 1.0
-            && (new_image.absolute_position().y - new_viewport.absolute_position().y).abs() < 1.0
-            && (new_image.size().width - new_viewport.size().width).abs() < 1.0
-            && (new_image.size().height - new_viewport.size().height).abs() < 1.0,
-        "a new map round should reset pan and scale"
+    assert_eq!(
+        accessible_button(&app, "地図をリセット")?.accessible_enabled(),
+        Some(false)
     );
+    assert_map_covers_viewport(&new_viewport, &new_image);
     Ok(())
 }

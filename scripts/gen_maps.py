@@ -247,6 +247,31 @@ def svg_for(code, features, countries, zoom):
     )
 
 
+def write_pan_data(features, countries):
+    """Share longitude/latitude paths across all projected question windows."""
+    world = box(-180, -90, 180, 90)
+    with (OUTPUT / "pan-world.tsv").open("w", encoding="utf-8") as stream:
+        for code, geometry in features:
+            projected = project_geometry(geometry, 0, 0, 1)
+            if not projected.is_valid:
+                projected = projected.buffer(0)
+            for shift in (0, -360, 360):
+                piece = translate(projected, xoff=shift) if shift else projected
+                clipped = piece.intersection(world).simplify(0.05, preserve_topology=True)
+                for polygon in getattr(clipped, "geoms", (clipped,)):
+                    for path in polygon_paths(polygon):
+                        bounds = "\t".join(f"{value:.3f}" for value in polygon.bounds)
+                        stream.write(f"{(code or '').lower()}\t{bounds}\t{path}\n")
+    with (OUTPUT / "pan-centers.tsv").open("w", encoding="utf-8") as stream:
+        for code in sorted(COUNTRIES):
+            fallback = CENTROIDS.get(code)
+            lon, lat = center_of(countries[code], code) if code in countries else fallback
+            stream.write(f"{code.lower()}\t{lon:.8f}\t{lat:.8f}")
+            if fallback is not None:
+                stream.write(f"\t{fallback[0]:.8f}\t{fallback[1]:.8f}")
+            stream.write("\n")
+
+
 def main():
     features = []
     countries = {}
@@ -275,6 +300,7 @@ def main():
             if len(content.encode("utf-8")) >= byte_limit:
                 raise RuntimeError(f"{path} exceeds the {byte_limit // 1000} KB contract limit")
             path.write_text(content, encoding="utf-8")
+    write_pan_data(features, countries)
     print(f"Generated maps and available overviews for {len(COUNTRIES)} countries in {OUTPUT}")
 
 

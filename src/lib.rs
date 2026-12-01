@@ -14,6 +14,7 @@ pub use slint_generated::AppWindow;
 pub mod assets;
 pub mod data;
 mod history;
+mod map;
 pub mod progress;
 pub mod quiz;
 mod session;
@@ -111,7 +112,7 @@ pub fn build_app(config: AppConfig) -> Result<AppWindow, Box<dyn Error>> {
     };
     let ui = AppWindow::new()?;
     ui.global::<slint_generated::MapAssets>()
-        .on_load(|country, zoom| map_image(country.as_str(), zoom));
+        .on_load(|country, zoom, width, height| map::frame(country.as_str(), zoom, width, height));
     let sound = config.sound;
     {
         let sound = Rc::clone(&sound);
@@ -649,16 +650,6 @@ fn kind_name(kind: quiz::QuestionKind) -> &'static str {
         quiz::QuestionKind::Map => "map",
         quiz::QuestionKind::Trivia => "trivia",
     }
-}
-
-fn map_image(iso2_lower: &str, zoom: i32) -> slint::Image {
-    let svg = match zoom {
-        33 => assets::map_overview_33_svg(iso2_lower),
-        50 => assets::map_overview_50_svg(iso2_lower),
-        75 => assets::map_overview_svg(iso2_lower),
-        _ => assets::map_svg(iso2_lower),
-    };
-    svg_image(svg)
 }
 
 fn svg_image(svg: Option<&[u8]>) -> slint::Image {
