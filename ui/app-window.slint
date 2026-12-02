@@ -463,10 +463,10 @@ component MapViewer inherits Rectangle {
         spacing: 4px;
 
         for direction in [
-            { glyph: "左", name: "地図を左へ移動", x: -1, y: 0 },
-            { glyph: "右", name: "地図を右へ移動", x: 1, y: 0 },
-            { glyph: "上", name: "地図を上へ移動", x: 0, y: -1 },
-            { glyph: "下", name: "地図を下へ移動", x: 0, y: 1 },
+            { glyph: "←", name: "地図を左へ移動", x: -1, y: 0 },
+            { glyph: "→", name: "地図を右へ移動", x: 1, y: 0 },
+            { glyph: "↑", name: "地図を上へ移動", x: 0, y: -1 },
+            { glyph: "↓", name: "地図を下へ移動", x: 0, y: 1 },
         ]: MapControlButton {
             width: 30px;
             label: direction.name;
