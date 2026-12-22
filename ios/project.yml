@@ -11,8 +11,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.kunianki.app
-        MARKETING_VERSION: "0.1.0"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "1.0.1"
+        CURRENT_PROJECT_VERSION: "12"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: Info.plist
@@ -47,6 +47,8 @@ targets:
       - path: ../assets/icons/ios/Assets.xcassets
         buildPhase: resources
       - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: ja.lproj/InfoPlist.strings
         buildPhase: resources
       - path: ThirdPartyNotices
         type: folder
