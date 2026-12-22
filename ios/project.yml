@@ -48,6 +48,8 @@ targets:
         buildPhase: resources
       - path: PrivacyInfo.xcprivacy
         buildPhase: resources
+      - path: ja.lproj/InfoPlist.strings
+        buildPhase: resources
       - path: ThirdPartyNotices
         type: folder
         buildPhase: resources
