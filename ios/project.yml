@@ -18,6 +18,9 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: 国あんき
+        CFBundleDevelopmentRegion: ja
+        CFBundleLocalizations:
+          - ja
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false
